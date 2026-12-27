@@ -2,6 +2,7 @@ package show
 
 import (
 	"context"
+	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -10,7 +11,7 @@ import (
 )
 
 type Display interface {
-	Show(id int)
+	Show(name string)
 }
 
 // crossfadePadding is added to every slide's dwell time, matching the
@@ -36,10 +37,10 @@ const liveVideoPathPrefix = "live_video:"
 // Show implements state.Display: it looks up id's already-resolved slide
 // deck (see LoadJSON/GetFeatureItems) and starts cycling it, pushing each
 // slide's URL to every connected SSE client.
-func (s *Slideshow) Show(id int) {
-	feature, err := s.data.GetFeature(id)
+func (s *Slideshow) Show(name string) {
+	feature, err := s.data.GetFeature(name)
 	if err != nil || feature == nil {
-		log.Printf("display: error resolving slides for song id %d", id)
+		log.Printf("display: error resolving channel %s", name)
 		return
 	}
 
@@ -65,6 +66,8 @@ func (s *Slideshow) Show(id int) {
 // screen for its own dwell duration (see dwell) before moving to the next,
 // until ctx is done.
 func (s *Slideshow) cycle(ctx context.Context, feature data.Feature) {
+	fmt.Println("Feature", feature)
+
 	if len(feature.FeatureItems) == 0 {
 		return
 	}
@@ -76,23 +79,8 @@ func (s *Slideshow) cycle(ctx context.Context, feature data.Feature) {
 	for {
 		featureItemData := feature.FeatureItems[i]
 		if !s.displayData(ctx, featureItemData) {
+			fmt.Println("failed to display")
 			return // ctx was canceled (or the path was unjoinable) — stop the goroutine, same as the old inline return did
-		}
-		for j, category := range s.data.Features {
-			if category.Category == "" || category.Category == feature.Category {
-				continue
-			}
-
-			categoryFrequency := s.data.GetCategoryFrequencyForFeature(feature.ID, category.Category)
-			index := s.data.Features[j].GetFeatureItemIndex()
-
-			if categoryFrequency > 0 && i%categoryFrequency == categoryFrequency-1 && len(category.FeatureItems) > index {
-				if !s.displayData(ctx, category.FeatureItems[index]) {
-					log.Println("error displaying category", category.Category)
-					continue
-				}
-				s.data.Features[j].IncrementFeatureItemIndex()
-			}
 		}
 		advanceIndex()
 	}
@@ -108,6 +96,7 @@ func (s *Slideshow) displayData(ctx context.Context, featureItem data.FeatureIte
 	}
 	select {
 	case s.featureItemChan <- featureItem:
+		fmt.Println("Feature sent")
 	case <-ctx.Done():
 		return false
 	}

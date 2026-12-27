@@ -167,8 +167,6 @@ func (s *Slideshow) Run(ctx context.Context) (func(context.Context) error, error
 	s.showMu.Unlock()
 
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /bkgd.jpg", s.handleBkgd)
-	mux.HandleFunc("GET /ChadTV.png", s.handleChadTV)
 	mux.HandleFunc("GET /images/", s.handleImages)
 	mux.HandleFunc("GET /featureItem", s.sseFeatureItemHandler)
 	mux.HandleFunc("GET /feature", s.sseFeatureHandler)
@@ -298,14 +296,4 @@ func (s *Slideshow) sseFeatureHandler(w http.ResponseWriter, r *http.Request) {
 
 func (s *Slideshow) handleImages(w http.ResponseWriter, r *http.Request) {
 	http.StripPrefix("/images/", http.FileServer(http.Dir(s.parentDir))).ServeHTTP(w, r)
-}
-
-func (s *Slideshow) handleBkgd(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "image/jpeg")
-	_, _ = w.Write(embeddedBkgd)
-}
-
-func (s *Slideshow) handleChadTV(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "image/png")
-	_, _ = w.Write(embeddedChadTV)
 }

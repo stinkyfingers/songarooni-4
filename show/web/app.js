@@ -153,6 +153,7 @@
   // Listen for the custom "data" event sent by Go (see sseHandler).
   featureItemEventSource.addEventListener("data", function (event) {
     const featureItemData = JSON.parse(event.data);
+    console.log('f', featureItemData)
     showSlide(featureItemData);
     if (overlay.style.opacity === "1") {
       overlay.style.opacity = "0";

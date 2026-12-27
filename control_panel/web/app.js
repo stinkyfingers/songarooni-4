@@ -57,22 +57,15 @@ function renderList() {
     title.className = 'song-title';
     info.className = 'song-info';
   
-    const label = song.title ? song.title : song.category;
-    title.textContent =
-      ((song.tempo)) ?
-        `${label} — ${song.tempo} BPM`.trim() :
-        label;
+    title.textContent = song.title;
 
-    info.textContent = song.id === defaultSongId || (!song.artist && !song.genre) ?
-      '' :
-      `${song?.artist} - ${song?.genre}`.trim();
+    info.textContent = 'TODO'
     li.appendChild(title);
     li.appendChild(info);
 
     li.dataset.id = song.id;
-    li.classList.toggle('selected', song.id === state.selectedSongId);
-    li.classList.toggle('playing', song.id === state.playingSongId);
-    li.addEventListener('click', () => selectSong(song.id));
+    li.classList.toggle('selected', song.title === state.selectedSongId);
+    li.addEventListener('click', () => selectSong(song.name));
     el.list.appendChild(li);
   }
 }
@@ -120,9 +113,9 @@ function renderState() {
 }
 
 
-async function selectSong(id) {
+async function selectSong(name) {
   try {
-    state = await api('POST', '/api/select', { id });
+    state = await api('POST', '/api/select', { name });
     renderState();
   } catch (err) {
     showError(err.message);
