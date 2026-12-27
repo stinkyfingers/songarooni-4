@@ -4,9 +4,7 @@ const MAX_TITLE_LENGTH = 20; // truncate long titles in the "Now" display
 let songs = [];
 let lastScrolledSelectedId = null; // only auto-scroll when the selection actually changes, not on every poll
 let state = {
-  hasSelection: false, selectedSongId: 0, selectedTitle: '', selectedTempo: 0,
-  playingSongId: 0, playingTitle: '', playingTempo: 0,
-  running: false, logoActive: false,
+  hasSelection: false, channel: { name: '' }
 };
 let configuration = {};
 
@@ -15,13 +13,9 @@ let logoId = 0;
 
 const el = {
   list: document.getElementById('song-list'),
-  nowTitle: document.getElementById('now-title'),
   upNext: document.getElementById('up-next'),
-  startBtn: document.getElementById('start-btn'),
-  logoBtn: document.getElementById('logo-btn'),
-  defaultBtn: document.getElementById('default-btn'),
-  candidBtn: document.getElementById('candid-btn'),
   stopBtn: document.getElementById('stop-btn'),
+  candidBtn: document.getElementById('candid-btn'),
   candidInput: document.getElementById('candid-input'),
   menuBtn: document.getElementById('menu-btn'),
   menuModal: document.getElementById('menu-modal'),
@@ -53,65 +47,27 @@ function renderList() {
     i++;
 
     const title = document.createElement('div');
-    const info = document.createElement('div');
     title.className = 'song-title';
-    info.className = 'song-info';
   
     title.textContent = song.title;
 
-    info.textContent = 'TODO'
     li.appendChild(title);
-    li.appendChild(info);
 
-    li.dataset.id = song.id;
-    li.classList.toggle('selected', song.title === state.selectedSongId);
+    li.dataset.id = song.name;
+    li.classList.toggle('selected', song.name === state?.channel?.name);
     li.addEventListener('click', () => selectSong(song.name));
     el.list.appendChild(li);
   }
 }
 
 function renderState() {
-  const trim = (title) => {
-    return title.length > MAX_TITLE_LENGTH ? title.slice(0, MAX_TITLE_LENGTH - 3) + '...' : title;
-  }
-
-  if (state.running) {
-    const playingTitle = state.playingTitle?.length ? trim(state.playingTitle) : state.playingCategory;
-    el.nowTitle.textContent = `Playing: ${playingTitle}`;
-  } else if (state.hasSelection) {
-    const selectedTitle = state.selectedTitle?.length ? trim(state.selectedTitle) : state.selectedCategory;
-    el.nowTitle.textContent = `Selected: ${selectedTitle}`;
-  } else {
-    el.nowTitle.textContent = 'No song selected';
-  }
-  el.upNext.textContent =
-    state.running && state.selectedSongId !== state.playingSongId
-      ? `Up next: ${state.selectedTitle?.length ? state.selectedTitle : state.selectedCategory}`
-      : '';
-
-  const defaultSelected = state.hasSelection && state.selectedSongId === defaultSongId;
-
-  el.logoBtn.classList.toggle('active', state.logoActive);
-  el.startBtn.disabled = !state.hasSelection || (state.running && state.selectedSongId === state.playingSongId);
-  el.defaultBtn.classList.toggle('active', state.hasSelection && state.selectedSongId === defaultSongId);
   showError(state.error);
-
   for (const li of el.list.children) {
-    const id = Number(li.dataset.id);
-    li.classList.toggle('selected', id === state.selectedSongId);
-    li.classList.toggle('playing', id === state.playingSongId);
+    const name = li.dataset.id;
+    li.classList.toggle('selected', name === state?.channel?.name);
+    li.classList.toggle('playing', name === state?.channel?.name);
   }
-
-  // Keep the selected row on-screen as the pedal's Page Up/Down moves it —
-  // only when the selection actually changed, so this doesn't fight a user
-  // manually scrolling the list on every 750ms poll tick.
-  if (state.hasSelection && state.selectedSongId !== lastScrolledSelectedId) {
-    el.list.querySelector(`[data-id="${state.selectedSongId}"]`)
-      ?.scrollIntoView({ block: 'center', behavior: 'smooth', inline: 'nearest' });
-  }
-  lastScrolledSelectedId = state.selectedSongId;
 }
-
 
 async function selectSong(name) {
   try {
@@ -145,44 +101,6 @@ function getCategoryIds() {
   })
 }
 
-el.startBtn.addEventListener('click', async () => {
-  try {
-    state = await api('POST', '/api/start');
-    renderState();
-  } catch (err) {
-    showError(err.message);
-  }
-});
-
-el.defaultBtn.addEventListener('click', async () => {
-  try {
-    state = await api('POST', '/api/select', { id: defaultSongId });
-    renderState();
-  } catch (err) {
-    showError(err.message);
-  }
-  try {
-    state = await api('POST', '/api/start');
-    renderState();
-  } catch (err) {
-    showError(err.message);
-  }
-});
-
-el.logoBtn.addEventListener('click', async () => {
-  try {
-    state = await api('POST', '/api/select', { id: logoId });
-    renderState();
-  } catch (err) {
-    showError(err.message);
-  }
-  try {
-    state = await api('POST', '/api/start');
-    renderState();
-  } catch (err) {
-    showError(err.message);
-  }
-});
 
 // CANDID_MAX_DIMENSION/CANDID_JPEG_QUALITY: the venue display (a Chromium
 // kiosk browser) can't render HEIC in an <img> tag at all, so every
@@ -261,30 +179,6 @@ el.candidInput.addEventListener('change', async () => {
   }
 });
 
-document.addEventListener('keydown', (e) => {
-  if (e.code === 'PageDown' || e.code === 'ArrowDown') {
-    e.preventDefault();
-    const selected = el.list.querySelector('.selected');
-    const next = selected?.nextElementSibling || el.list.firstElementChild;
-    next?.click();
-    next?.focus();
-  }
-  if (e.code === 'PageUp' || e.code === 'ArrowUp') {
-    e.preventDefault();
-    const selected = el.list.querySelector('.selected');
-    const prev = selected?.previousElementSibling || el.list.lastElementChild;
-    prev?.click();
-    prev?.focus();
-  }
-  if (e.code === 'Space') {
-    e.preventDefault();
-    el.defaultBtn.click();
-  }
-  if (e.code === 'Enter') {
-    e.preventDefault();
-    el.startBtn.click();
-  }
-});
 
 (async function init() {
   try {
