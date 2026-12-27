@@ -3,6 +3,7 @@ package data
 import (
 	"fmt"
 	"log"
+	"math/rand"
 	"os"
 	"path/filepath"
 	"songarooni/config"
@@ -43,11 +44,6 @@ func NewData(cfg config.Config) *Data {
 
 // func LoadJSON(filename, dataDir string, defaultLength time.Duration, cameraNames []string) (*Data, error) {
 func LoadData(cfg config.Config) (*Data, error) {
-	file, err := os.Open(cfg.DataFile)
-	if err != nil {
-		return nil, err
-	}
-	defer file.Close()
 
 	data := NewData(cfg)
 	entries, err := os.ReadDir(cfg.MediaDir)
@@ -134,6 +130,9 @@ func (f *Feature) GetFeatureItems(mediaDir string, defaultLength time.Duration) 
 		}
 		f.FeatureItems = append(f.FeatureItems, FeatureItem{Path: featureItemPath, Length: length})
 	}
+	rand.Shuffle(len(f.FeatureItems), func(i, j int) {
+		f.FeatureItems[i], f.FeatureItems[j] = f.FeatureItems[j], f.FeatureItems[i]
+	})
 	return nil
 }
 

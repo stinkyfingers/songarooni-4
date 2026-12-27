@@ -40,7 +40,7 @@ test:
 # and must never land on the Pi — deploying it overwrites the real settings.
 deploy: build-pi
 	rsync -av \
-		$(DIST)/$(BINARY) data.json \
+		$(DIST)/$(BINARY) \
 		scripts/start.sh scripts/songarooni.desktop scripts/install-camera-deps.sh \
 		$(HOST):$(REMOTE_DIR)
 	rsync -av config.prod.yaml $(HOST):$(REMOTE_DIR)config.yaml
