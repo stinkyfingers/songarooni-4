@@ -1,8 +1,8 @@
 package data
 
 import (
-	"encoding/json"
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"songarooni/config"
@@ -18,9 +18,10 @@ type Data struct {
 type Feature struct {
 	Name             string        `json:"name"`
 	Dir              string        `json:"dir"`
+	Title            string        `json:"title"`
 	HoldDuration     time.Duration `json:"hold_duration"` // only used for live_video category
 	FeatureItems     []FeatureItem `json:"feature_data,omitempty"`
-	featureItemIndex *int          `json:"-"`
+	FeatureItemIndex int           `json:"-"`
 }
 
 type FeatureItem struct {
@@ -32,32 +33,38 @@ var supportedImageExts = map[string]string{
 	".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".mp4": "video",
 }
 
-func NewData() *Data {
+func NewData(cfg config.Config) *Data {
 	return &Data{
-		Features: []Feature{},
+		Features:             []Feature{},
+		Dir:                  cfg.MediaDir,
+		SlideIntervalSeconds: cfg.SlideIntervalSeconds,
 	}
 }
 
 // func LoadJSON(filename, dataDir string, defaultLength time.Duration, cameraNames []string) (*Data, error) {
-func LoadJSON(cfg config.Config) (*Data, error) {
+func LoadData(cfg config.Config) (*Data, error) {
 	file, err := os.Open(cfg.DataFile)
 	if err != nil {
 		return nil, err
 	}
 	defer file.Close()
 
-	data := NewData()
-	err = json.NewDecoder(file).Decode(&data.Features)
+	data := NewData(cfg)
+	entries, err := os.ReadDir(cfg.MediaDir)
 	if err != nil {
 		return nil, err
+	}
+	for _, entry := range entries {
+		data.Features = append(data.Features, Feature{
+			Dir:  entry.Name(),
+			Name: entry.Name(),
+		})
 	}
 
 	err = data.PurgeCategory(cfg.MediaDir, "candid")
 	if err != nil {
 		return nil, err
 	}
-	data.Dir = cfg.MediaDir
-	data.SlideIntervalSeconds = cfg.SlideIntervalSeconds
 	return data, nil
 }
 
@@ -80,14 +87,26 @@ func (d *Data) PurgeCategory(dataDir, dir string) error {
 	return nil
 }
 
-func (d *Data) GetFeature(name string) (*Feature, error) {
+func (d *Data) GetFeatures(channel *config.Channel) ([]Feature, error) {
+	var features []Feature
+	for _, channelDataName := range channel.Data {
+		channelData, err := d.FindFeature(channelDataName)
+		if err != nil {
+			log.Println("error getting data for feature", channelDataName)
+			continue
+		}
+		err = channelData.GetFeatureItems(d.Dir, d.SlideIntervalSeconds)
+		if err != nil {
+			return nil, err
+		}
+		features = append(features, *channelData)
+	}
+	return features, nil
+}
+
+func (d *Data) FindFeature(name string) (*Feature, error) {
 	for _, feature := range d.Features {
 		if feature.Name == name {
-			err := feature.GetFeatureItems(d.Dir, d.SlideIntervalSeconds)
-			fmt.Println("E", err)
-			if err != nil {
-				return nil, err
-			}
 			return &feature, nil
 		}
 	}
@@ -364,4 +383,8 @@ func (f *FeatureItem) IsVideo() bool {
 		return true
 	}
 	return false
+}
+
+func (f *Feature) AdvanceFeatureItemIndex() {
+	f.FeatureItemIndex = (f.FeatureItemIndex + 1) % len(f.FeatureItems)
 }

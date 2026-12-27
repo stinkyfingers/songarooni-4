@@ -7,11 +7,12 @@ import (
 	"strings"
 	"time"
 
+	"songarooni/config"
 	"songarooni/data"
 )
 
 type Display interface {
-	Show(name string)
+	Show(channel *config.Channel)
 }
 
 // crossfadePadding is added to every slide's dwell time, matching the
@@ -37,10 +38,10 @@ const liveVideoPathPrefix = "live_video:"
 // Show implements state.Display: it looks up id's already-resolved slide
 // deck (see LoadJSON/GetFeatureItems) and starts cycling it, pushing each
 // slide's URL to every connected SSE client.
-func (s *Slideshow) Show(name string) {
-	feature, err := s.data.GetFeature(name)
-	if err != nil || feature == nil {
-		log.Printf("display: error resolving channel %s", name)
+func (s *Slideshow) Show(channel *config.Channel) {
+	features, err := s.data.GetFeatures(channel)
+	if err != nil {
+		log.Printf("display: error resolving channel %s", channel.Name)
 		return
 	}
 
@@ -52,37 +53,46 @@ func (s *Slideshow) Show(name string) {
 	s.cancelShow = cancel
 	s.showMu.Unlock()
 
-	go s.cycle(ctx, *feature)
-	go func() {
-		select {
-		case s.featureChan <- *feature:
-		case <-ctx.Done():
-			return
-		}
-	}()
+	go s.cycle(ctx, features)
+
 }
 
 // cycle pushes deck's slides to featureItemChan one at a time, holding each on
 // screen for its own dwell duration (see dwell) before moving to the next,
 // until ctx is done.
-func (s *Slideshow) cycle(ctx context.Context, feature data.Feature) {
-	fmt.Println("Feature", feature)
-
-	if len(feature.FeatureItems) == 0 {
+func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) {
+	if len(features) == 0 {
 		return
 	}
-	i := 0
-	advanceIndex := func() {
-		i = (i + 1) % len(feature.FeatureItems)
+	featureIndex := 0
+	advanceFeatureIndex := func() {
+		featureIndex = (featureIndex + 1) % len(features)
 	}
 
 	for {
-		featureItemData := feature.FeatureItems[i]
-		if !s.displayData(ctx, featureItemData) {
+		if len(features) <= featureIndex {
+			featureIndex = 0
+		}
+		feature := features[featureIndex]
+		go func() {
+			select {
+			case s.featureChan <- feature:
+			case <-ctx.Done():
+				return
+			}
+		}()
+		if len(feature.FeatureItems) <= feature.FeatureItemIndex {
+			feature.FeatureItemIndex = 0
+		}
+		featureItem := features[featureIndex].FeatureItems[feature.FeatureItemIndex]
+
+		if !s.displayData(ctx, featureItem) {
 			fmt.Println("failed to display")
 			return // ctx was canceled (or the path was unjoinable) — stop the goroutine, same as the old inline return did
 		}
-		advanceIndex()
+		feature.AdvanceFeatureItemIndex()
+		features[featureIndex] = feature
+		advanceFeatureIndex()
 	}
 }
 
@@ -96,7 +106,6 @@ func (s *Slideshow) displayData(ctx context.Context, featureItem data.FeatureIte
 	}
 	select {
 	case s.featureItemChan <- featureItem:
-		fmt.Println("Feature sent")
 	case <-ctx.Done():
 		return false
 	}

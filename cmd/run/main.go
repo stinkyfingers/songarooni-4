@@ -55,7 +55,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	// data
-	featureData, err := data.LoadJSON(cfg)
+	featureData, err := data.LoadData(cfg)
 	if err != nil {
 		log.Fatalf("data file invalid, refusing to start:\n%v", err)
 	}

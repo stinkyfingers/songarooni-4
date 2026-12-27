@@ -50,7 +50,7 @@ func (c *Controller) Select(name string) error {
 	}
 	c.selected = channel
 	c.lastErr = ""
-	c.display.Show(channel.Name)
+	c.display.Show(channel)
 	return nil
 }
 
