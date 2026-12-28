@@ -41,7 +41,7 @@ const liveVideoPathPrefix = "live_video:"
 func (s *Slideshow) Show(channel *config.Channel) {
 	features, err := s.data.GetFeatures(channel)
 	if err != nil {
-		log.Printf("display: error resolving channel %s", channel.Name)
+		log.Printf("display: error resolving channel %s: %v", channel.Name, err)
 		return
 	}
 
