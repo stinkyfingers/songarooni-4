@@ -70,18 +70,6 @@ h1 {
   color: #aaa;
 }
 
-#now-playing {
-  text-align: center;
-  margin: .4em 0;
-  border: #f39c12 solid 1px;
-  border-radius: 10px;
-}
-
-#now-title {
-  font-size: 1.3rem;
-  font-weight: 600;
-}
-
 #up-next {
   color: #f39c12;
 }
@@ -107,12 +95,7 @@ h1 {
   cursor: not-allowed;
 }
 
-#start-btn { background: #2ecc71; }
-#stop-btn { background: #e74c3c; }
-#logo-btn { background: #555; }
-#logo-btn.active { background: #3498db; }
-#default-btn { background: #555; }
-#default-btn.active { background: #930096; }
+
 #candid-btn { background: #555; }
 #candid-btn {
   max-width: 50px;
@@ -157,9 +140,4 @@ dialog#menu-modal button {
 
 #error {
   color: #e74c3c;
-}
-
-.song-info {
-  font-size: 0.85rem;
-  color: #aaa;
 }

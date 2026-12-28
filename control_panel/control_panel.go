@@ -84,38 +84,17 @@ func (s *ControlPanelServer) apiHandler(controller *state.Controller) http.Handl
 
 	mux.HandleFunc("POST /api/select", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			ID       *int    `json:"id"`
-			Category *string `json:"category"`
+			Name *string `json:"name"`
 		}
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		if err := controller.Select(*body.ID); err != nil {
-			writeError(w, statusFor(err), err)
+		if body.Name == nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("no channel name in API request"))
 			return
 		}
-		writeJSON(w, http.StatusOK, controller.GetState())
-	})
-
-	mux.HandleFunc("POST /api/select/next", func(w http.ResponseWriter, r *http.Request) {
-		if err := controller.SelectNext(); err != nil {
+		if err := controller.Select(*body.Name); err != nil {
 			writeError(w, statusFor(err), err)
-			return
-		}
-		writeJSON(w, http.StatusOK, controller.GetState())
-	})
-
-	mux.HandleFunc("POST /api/select/previous", func(w http.ResponseWriter, r *http.Request) {
-		if err := controller.SelectPrevious(); err != nil {
-			writeError(w, statusFor(err), err)
-			return
-		}
-		writeJSON(w, http.StatusOK, controller.GetState())
-	})
-
-	mux.HandleFunc("POST /api/start", func(w http.ResponseWriter, r *http.Request) {
-		if err := controller.Start(); err != nil {
-			writeError(w, http.StatusBadRequest, err)
 			return
 		}
 		writeJSON(w, http.StatusOK, controller.GetState())
@@ -187,16 +166,6 @@ func handleCandidUpload(w http.ResponseWriter, r *http.Request, slideDir string,
 		return
 	}
 
-	features := controller.Data()
-	for i, feature := range features {
-		if feature.Category == "candid" {
-			err := features[i].GetFeatureItems(controller.Config.SlideIntervalSeconds, nil) // candid only; never reaches the live_video branch that needs camera names
-			if err != nil {
-				writeError(w, http.StatusInternalServerError, err)
-				return
-			}
-		}
-	}
 	writeJSON(w, http.StatusOK, map[string]any{"saved": saved, "errors": failures})
 }
 

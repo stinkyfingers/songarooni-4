@@ -171,7 +171,8 @@
   featureEventSource.addEventListener("data", function (event) {
     if (!event.data) return;
     const featureData = JSON.parse(event.data);
-    const text = featureData.title && featureData.artist ? `Now playing: ${featureData.title}` : '';
+    console.log(featureData)
+    const text = featureData.title ? `Now playing: ${featureData.title}` : '';
     overlay.innerHTML = text
     overlay.style.opacity = "1";
   });

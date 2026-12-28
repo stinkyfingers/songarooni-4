@@ -15,7 +15,6 @@ import (
 	"songarooni/control_panel"
 	"songarooni/data"
 	"songarooni/live_video"
-	"songarooni/pedal"
 	"songarooni/show"
 	"songarooni/state"
 )
@@ -56,7 +55,7 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lmicroseconds)
 
 	// data
-	featureData, err := data.LoadJSON(cfg)
+	featureData, err := data.LoadData(cfg)
 	if err != nil {
 		log.Fatalf("data file invalid, refusing to start:\n%v", err)
 	}
@@ -71,7 +70,7 @@ func main() {
 	log.Printf("running show server on port %d\n", cfg.ShowPort)
 
 	// controller
-	controller := state.NewController(featureData, showRunner, cfg, shutdown)
+	controller := state.NewController(showRunner, cfg, shutdown)
 
 	// control panel
 	controlPanelServer := control_panel.NewControlPanelServer(cfg.ControlPanelPort, cfg.MediaDir)
@@ -98,10 +97,6 @@ func main() {
 	if err != nil {
 		log.Println("error starting camera:", err)
 	}
-
-	// pedal
-	pedalShutdown := pedal.Watch(ctx, cfg.PedalDeviceName, controller)
-	defer pedalShutdown()
 
 	// shutdown
 	<-stop
