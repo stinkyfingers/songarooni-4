@@ -56,7 +56,7 @@ func LoadData(cfg config.Config) (*Data, error) {
 		})
 	}
 
-	err = data.PurgeCategory(cfg.MediaDir, "candid")
+	err = data.PurgeCategory(cfg.MediaDir, "candids")
 	if err != nil {
 		return nil, err
 	}

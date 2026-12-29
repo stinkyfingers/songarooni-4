@@ -145,7 +145,7 @@ func handleCandidUpload(w http.ResponseWriter, r *http.Request, slideDir string,
 		return
 	}
 
-	dir := filepath.Join(slideDir, "candid")
+	dir := filepath.Join(slideDir, "candids")
 	if err := os.MkdirAll(dir, 0755); err != nil {
 		writeError(w, http.StatusInternalServerError, err)
 		return

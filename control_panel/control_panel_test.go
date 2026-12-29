@@ -8,29 +8,39 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 
 	"songarooni/config"
-	"songarooni/data"
 	"songarooni/state"
 )
 
-type fakeClicker struct{}
+// fakeDisplay satisfies show.Display structurally (Controller takes it as
+// show.Display) and records the last channel it was asked to show, so tests
+// can assert Select actually drove the display.
+type fakeDisplay struct {
+	mu    sync.Mutex
+	shown *config.Channel
+}
 
-func (fakeClicker) Start(tempo int) error { return nil }
-func (fakeClicker) Stop() error           { return nil }
+func (f *fakeDisplay) Show(channel *config.Channel) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.shown = channel
+}
 
-type fakeDisplay struct{}
-
-func (fakeDisplay) Show(id int) {}
+func (f *fakeDisplay) lastShown() *config.Channel {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.shown
+}
 
 func testHandler() http.Handler {
 	return testHandlerWithConfig(config.Config{})
 }
 
 func testHandlerWithConfig(cfg config.Config) http.Handler {
-	featureData := &data.Data{Features: []data.Feature{{ID: 1, Title: "Song One", Dir: "song-one"}}}
-	controller := state.NewController(featureData, fakeDisplay{}, cfg, func() {})
+	controller := state.NewController(&fakeDisplay{}, cfg, func() {})
 	s := NewControlPanelServer(0, cfg.MediaDir)
 	return s.apiHandler(controller)
 }
@@ -62,9 +72,9 @@ func multipartRequest(t *testing.T, field string, files map[string][]byte) *http
 }
 
 // The slideshow kiosk page polls these two endpoints cross-origin (it runs
-// on its own port — see plans/browser-slideshow-plan.md), which needs this
-// header or the browser blocks the response from JS entirely.
-func TestStateAndSongsAllowCrossOrigin(t *testing.T) {
+// on its own port), which needs this header or the browser blocks the
+// response from JS entirely.
+func TestStateAndDataAllowCrossOrigin(t *testing.T) {
 	h := testHandler()
 
 	for _, path := range []string{"/api/state", "/api/data"} {
@@ -75,6 +85,89 @@ func TestStateAndSongsAllowCrossOrigin(t *testing.T) {
 		if got := w.Header().Get("Access-Control-Allow-Origin"); got != "*" {
 			t.Errorf("%s: expected Access-Control-Allow-Origin: *, got %q", path, got)
 		}
+	}
+}
+
+func TestDataReturnsConfiguredChannels(t *testing.T) {
+	cfg := config.Config{Channels: []config.Channel{
+		{Name: "song-one", Title: "Song One", Data: []string{"song-one"}},
+	}}
+	h := testHandlerWithConfig(cfg)
+
+	req := httptest.NewRequest("GET", "/api/data", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	var got []config.Channel
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if len(got) != 1 || got[0].Name != "song-one" {
+		t.Fatalf("expected the configured channels back, got %+v", got)
+	}
+}
+
+func TestSelectInvokesDisplayWithResolvedChannel(t *testing.T) {
+	cfg := config.Config{Channels: []config.Channel{
+		{Name: "song-one", Title: "Song One", Data: []string{"song-one"}},
+	}}
+	display := &fakeDisplay{}
+	controller := state.NewController(display, cfg, func() {})
+	s := NewControlPanelServer(0, cfg.MediaDir)
+	h := s.apiHandler(controller)
+
+	body, _ := json.Marshal(map[string]string{"name": "song-one"})
+	req := httptest.NewRequest("POST", "/api/select", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := display.lastShown(); got == nil || got.Name != "song-one" {
+		t.Fatalf("expected display.Show called with channel %q, got %+v", "song-one", got)
+	}
+}
+
+func TestSelectUnknownChannelReturnsBadRequest(t *testing.T) {
+	h := testHandlerWithConfig(config.Config{})
+
+	body, _ := json.Marshal(map[string]string{"name": "no-such-channel"})
+	req := httptest.NewRequest("POST", "/api/select", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for an unknown channel name, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestSelectRequiresNameInBody(t *testing.T) {
+	h := testHandlerWithConfig(config.Config{})
+
+	req := httptest.NewRequest("POST", "/api/select", bytes.NewReader([]byte(`{}`)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when name is missing, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestShutdownCallsConfiguredShutdownFunc(t *testing.T) {
+	called := make(chan struct{}, 1)
+	controller := state.NewController(&fakeDisplay{}, config.Config{}, func() { called <- struct{}{} })
+	s := NewControlPanelServer(0, "")
+	h := s.apiHandler(controller)
+
+	req := httptest.NewRequest("DELETE", "/api/shutdown", nil)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	select {
+	case <-called:
+	default:
+		t.Fatal("expected the configured shutdown func to be invoked")
 	}
 }
 
@@ -100,12 +193,12 @@ func TestCandidUploadSavesValidImage(t *testing.T) {
 		t.Fatalf("expected 1 saved, 0 errors, got %+v", got)
 	}
 
-	entries, err := os.ReadDir(filepath.Join(mediaDir, "candid"))
+	entries, err := os.ReadDir(filepath.Join(mediaDir, "candids"))
 	if err != nil {
 		t.Fatalf("reading candid dir: %v", err)
 	}
 	if len(entries) != 1 {
-		t.Fatalf("expected 1 file written to slide_dir/candid, got %d", len(entries))
+		t.Fatalf("expected 1 file written to media_dir/candids, got %d", len(entries))
 	}
 	if filepath.Ext(entries[0].Name()) != ".png" {
 		t.Fatalf("expected the sniffed .png extension (not the client's claimed .jpg), got %q", entries[0].Name())
@@ -124,7 +217,7 @@ func TestCandidUploadRejectsUnsupportedFileType(t *testing.T) {
 		t.Fatalf("expected 400 when nothing in the batch is a supported image, got %d: %s", w.Code, w.Body.String())
 	}
 
-	entries, _ := os.ReadDir(filepath.Join(mediaDir, "candid"))
+	entries, _ := os.ReadDir(filepath.Join(mediaDir, "candids"))
 	if len(entries) != 0 {
 		t.Fatalf("expected nothing written for an unsupported file type, got %d entries", len(entries))
 	}
@@ -142,9 +235,9 @@ func TestCandidUploadRequiresAtLeastOneFile(t *testing.T) {
 	}
 }
 
-// One bad file in a multi-file batch shouldn't sink the good ones — a
-// real scenario here, since a single picker trip can hand over several
-// files at once.
+// One bad file in a multi-file batch shouldn't sink the good ones — a real
+// scenario here, since a single picker trip can hand over several files at
+// once.
 func TestCandidUploadSavesGoodFilesDespiteOneBadOne(t *testing.T) {
 	mediaDir := t.TempDir()
 	h := testHandlerWithConfig(config.Config{MediaDir: mediaDir})

@@ -10,18 +10,9 @@ import (
 	"songarooni/data"
 )
 
-func recvOrTimeout(t *testing.T, ch <-chan data.FeatureItem) string {
-	t.Helper()
-	select {
-	case got := <-ch:
-		return got.Path
-	case <-time.After(time.Second):
-		t.Fatal("timed out waiting for a push on featureItemChan")
-		return ""
-	}
-}
-
-// writeSlideFile creates a real file under parentDir/subdir/name.
+// writeSlideFile creates a real file under parentDir/subdir/name — GetFeatures
+// resolves each feature's items from real disk, so these fixtures need to
+// actually exist.
 func writeSlideFile(t *testing.T, parentDir, subdir, name string) {
 	t.Helper()
 	dir := filepath.Join(parentDir, subdir)
@@ -33,190 +24,186 @@ func writeSlideFile(t *testing.T, parentDir, subdir, name string) {
 	}
 }
 
-// resolveFixtures mimics LoadJSON's own resolve step (feature.Path =
-// join(parentDir, feature.Dir), then GetFeatureItems) — Show no longer
-// touches disk itself, so these tests must resolve their fixtures the same
-// way LoadJSON would before handing the deck to Slideshow. A fixture whose
-// directory doesn't exist (commercials/logo/candid left deliberately
-// uncreated) is kept with empty FeatureItems rather than failing the
-// test — that's the legitimately-empty-category case cycle() itself skips.
-func resolveFixtures(t *testing.T, parentDir string, featureData data.Data, defaultLength time.Duration) data.Data {
+func recvItemOrTimeout(t *testing.T, ch <-chan data.FeatureItem) data.FeatureItem {
 	t.Helper()
-	for i := range featureData.Features {
-		featureData.Features[i].Path = filepath.Join(parentDir, featureData.Features[i].Dir)
-		_ = featureData.Features[i].GetFeatureItems(defaultLength, nil)
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for a push on featureItemChan")
+		return data.FeatureItem{}
 	}
-	return featureData
 }
 
-func TestShowPushesFirstSlideImmediately(t *testing.T) {
+func recvItemOrTimeoutAfter(t *testing.T, ch <-chan data.FeatureItem, within time.Duration) data.FeatureItem {
+	t.Helper()
+	select {
+	case got := <-ch:
+		return got
+	case <-time.After(within):
+		t.Fatal("timed out waiting for a push on featureItemChan")
+		return data.FeatureItem{}
+	}
+}
+
+func expectNoItemPush(t *testing.T, ch <-chan data.FeatureItem, within time.Duration) {
+	t.Helper()
+	select {
+	case got := <-ch:
+		t.Fatalf("expected no push, got %+v", got)
+	case <-time.After(within):
+	}
+}
+
+func TestShowPushesFirstFeatureAndFirstItem(t *testing.T) {
 	parentDir := t.TempDir()
-	// A single file, deliberately — GetFeatureItems shuffles the deck, so
-	// a multi-file fixture can't assert on which one comes first.
 	writeSlideFile(t, parentDir, "song-one", "a.png")
 
-	featureData := resolveFixtures(t, parentDir, data.Data{
-		Features: []data.Feature{
-			{ID: 1, Dir: "song-one"},
-		},
-	}, time.Duration(1000)*time.Millisecond)
-	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: time.Duration(1000) * time.Millisecond, ControlPanelPort: 8080}, &featureData)
+	d := &data.Data{
+		Dir:                  parentDir,
+		SlideIntervalSeconds: 50 * time.Millisecond,
+		Features:             []data.Feature{{Name: "song-one", Dir: "song-one"}},
+	}
+	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: 50 * time.Millisecond, ControlPanelPort: 8080}, d)
 
-	s.Show(1)
+	s.Show(&config.Channel{Name: "ch1", Data: []string{"song-one"}})
+
+	select {
+	case f := <-s.featureChan:
+		if f.Name != "song-one" {
+			t.Fatalf("expected feature push for song-one, got %+v", f)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("timed out waiting for a push on featureChan")
+	}
 
 	want := filepath.Join("song-one", "a.png")
-	if got := recvOrTimeout(t, s.featureItemChan); got != want {
-		t.Fatalf("expected %q, got %q", want, got)
+	if got := recvItemOrTimeout(t, s.featureItemChan); got.Path != want {
+		t.Fatalf("expected %q, got %q", want, got.Path)
 	}
 }
 
-// A second Show call (a new song, Default, or the logo) must cancel
-// whatever deck was previously cycling rather than leaving it running
-// alongside the new one — see Show's own doc comment.
+// A second Show call (a new channel) must cancel whatever deck was
+// previously cycling rather than leaving it running alongside the new one.
 func TestShowCancelsPreviousCycle(t *testing.T) {
 	parentDir := t.TempDir()
 	writeSlideFile(t, parentDir, "song-one", "a.png")
 	writeSlideFile(t, parentDir, "song-two", "x.png")
 
-	featureData := resolveFixtures(t, parentDir, data.Data{
+	d := &data.Data{
+		Dir:                  parentDir,
+		SlideIntervalSeconds: time.Second,
 		Features: []data.Feature{
-			{ID: 1, Dir: "song-one"},
-			{ID: 2, Dir: "song-two"},
+			{Name: "song-one", Dir: "song-one"},
+			{Name: "song-two", Dir: "song-two"},
 		},
-	}, time.Duration(1000)*time.Millisecond)
-	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: time.Duration(1000) * time.Millisecond, ControlPanelPort: 8080}, &featureData)
+	}
+	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: time.Second, ControlPanelPort: 8080}, d)
 
-	s.Show(1)
-	recvOrTimeout(t, s.featureItemChan) // consume song 1's first push
+	s.Show(&config.Channel{Name: "ch1", Data: []string{"song-one"}})
+	recvItemOrTimeout(t, s.featureItemChan) // consume song-one's first push
 
-	s.Show(2)
+	s.Show(&config.Channel{Name: "ch2", Data: []string{"song-two"}})
 	want := filepath.Join("song-two", "x.png")
-	if got := recvOrTimeout(t, s.featureItemChan); got != want {
-		t.Fatalf("expected the new deck's slide %q, got %q", want, got)
+	if got := recvItemOrTimeout(t, s.featureItemChan); got.Path != want {
+		t.Fatalf("expected the new deck's slide %q, got %q", want, got.Path)
 	}
 }
 
-// An id not in dataMap must no-op safely — no push, no panic — rather
-// than cycling a zero-length deck.
-func TestShowHandlesUnknownID(t *testing.T) {
-	s := New(config.Config{ControlPanelPort: 8080}, &data.Data{})
+// A channel whose Data entries don't resolve to any known feature must no-op
+// safely — no push, no panic — rather than cycling a zero-length deck.
+func TestShowHandlesUnknownFeatureNames(t *testing.T) {
+	d := &data.Data{}
+	s := New(config.Config{ControlPanelPort: 8080}, d)
 
-	s.Show(999) // must not panic
+	s.Show(&config.Channel{Name: "ch1", Data: []string{"no-such-feature"}}) // must not panic
 
-	select {
-	case got := <-s.featureItemChan:
-		t.Fatalf("expected no push for an unknown id, got %q", got)
-	case <-time.After(200 * time.Millisecond):
-	}
+	expectNoItemPush(t, s.featureItemChan, 200*time.Millisecond)
 }
 
-// A missing main-deck directory must fail safely — no push, and
-// critically, no panic. cycle() guards against this explicitly since a
-// zero-length deck would otherwise panic on deck[0].
-func TestShowDoesNotPanicOrCycleWhenMainDeckMissing(t *testing.T) {
+// A feature whose directory doesn't exist makes GetFeatures return an
+// error; Show must log and return rather than starting cycle() on a
+// half-resolved deck.
+func TestShowDoesNotPanicWhenFeatureDirMissing(t *testing.T) {
+	d := &data.Data{
+		Dir:                  t.TempDir(),
+		SlideIntervalSeconds: time.Second,
+		Features:             []data.Feature{{Name: "song-one", Dir: "does-not-exist"}},
+	}
+	s := New(config.Config{ControlPanelPort: 8080}, d)
+
+	s.Show(&config.Channel{Name: "ch1", Data: []string{"song-one"}}) // must not panic
+
+	expectNoItemPush(t, s.featureItemChan, 200*time.Millisecond)
+}
+
+// Regression test for the panic this review caught: a feature whose
+// directory exists but holds zero files resolves to an empty FeatureItems
+// slice (not an error — only a missing directory errors). cycle() must skip
+// it and move on to the next feature rather than indexing FeatureItems[0]
+// on an empty slice.
+func TestShowSkipsEmptyFeatureAndContinuesToNextFeature(t *testing.T) {
 	parentDir := t.TempDir()
-	featureData := resolveFixtures(t, parentDir, data.Data{
-		Features: []data.Feature{
-			{ID: 1, Dir: "song-one"}, // deliberately never created on disk
-		},
-	}, time.Second)
-	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: time.Second, ControlPanelPort: 8080}, &featureData)
-
-	s.Show(1) // must not panic
-
-	select {
-	case got := <-s.featureItemChan:
-		t.Fatalf("expected no push since the main deck failed to resolve, got %q", got)
-	case <-time.After(200 * time.Millisecond):
+	if err := os.MkdirAll(filepath.Join(parentDir, "empty-feature"), 0755); err != nil {
+		t.Fatal(err)
 	}
-}
-
-// Commercials/Logo/Candid are all allowed to be legitimately empty — that
-// must not take the main deck down with it.
-func TestShowStillDisplaysMainDeckWhenCommercialsAndLogoAreEmpty(t *testing.T) {
-	parentDir := t.TempDir()
 	writeSlideFile(t, parentDir, "song-one", "a.png")
 
-	featureData := resolveFixtures(t, parentDir, data.Data{
+	d := &data.Data{
+		Dir:                  parentDir,
+		SlideIntervalSeconds: 50 * time.Millisecond,
 		Features: []data.Feature{
-			{ID: 1, Dir: "song-one"},
-			{ID: 100, Dir: "commercials-dir-never-created", Category: "commercials"},
-			{ID: 200, Dir: "logo-dir-never-created", Category: "logo"},
-			{ID: 300, Dir: "candid-dir-never-created", Category: "candid"},
+			{Name: "empty-feature", Dir: "empty-feature"},
+			{Name: "song-one", Dir: "song-one"},
 		},
-	}, time.Second)
-	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: time.Second, ControlPanelPort: 8080}, &featureData)
+	}
+	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: 50 * time.Millisecond, ControlPanelPort: 8080}, d)
 
-	s.Show(1)
+	s.Show(&config.Channel{Name: "ch1", Data: []string{"empty-feature", "song-one"}})
 
 	want := filepath.Join("song-one", "a.png")
-	if got := recvOrTimeout(t, s.featureItemChan); got != want {
-		t.Fatalf("expected the main deck's slide despite empty commercials/logo/candid, got %q", got)
+	if got := recvItemOrTimeout(t, s.featureItemChan); got.Path != want {
+		t.Fatalf("expected the empty feature skipped and song-one's slide pushed, got %q", got.Path)
 	}
 }
 
-// Candid interleaves into the main deck exactly like Commercials/Logo —
-// confirm it actually gets pushed, on the frequency boundary.
-func TestShowInterleavesCandid(t *testing.T) {
+// Regression test for the ordering fix: NoAdvance must be checked before
+// AdvanceFeatureItemIndex/advanceFeatureIndex run, so reaching a "stop"
+// feature actually halts the cycle at that feature instead of wrapping back
+// around to the first one.
+func TestNoAdvanceStopsCycleWithoutWrappingBack(t *testing.T) {
 	parentDir := t.TempDir()
 	writeSlideFile(t, parentDir, "song-one", "a.png")
-	writeSlideFile(t, parentDir, "candid", "c1.jpg")
+	writeSlideFile(t, parentDir, "stop_signal", "b.png")
 
-	featureData := resolveFixtures(t, parentDir, data.Data{
+	d := &data.Data{
+		Dir:                  parentDir,
+		SlideIntervalSeconds: 10 * time.Millisecond,
 		Features: []data.Feature{
-			{ID: 1, Dir: "song-one"},
-			{ID: 2, Dir: "candid", Category: "candid"},
-			{ID: 100, Dir: "commercials-dir-never-created", Category: "commercials"},
-			{ID: 200, Dir: "logo-dir-never-created", Category: "logo"},
-			{ID: 300, Dir: "candid-dir-never-created", Category: "candid"},
+			{Name: "song-one", Dir: "song-one"},
+			{Name: "stop_signal", Dir: "stop_signal"},
 		},
-	}, 0)
-
-	s := New(config.Config{MediaDir: parentDir, ControlPanelPort: 8080}, &featureData)
-
-	s.Show(1)
-
-	wantMain :=  filepath.Join("song-one", "a.png")
-	if got := recvOrTimeout(t, s.featureItemChan); got != wantMain {
-		t.Fatalf("expected the main deck's slide first, got %q", got)
 	}
-	s.Show(2)
-	// displayData waits up to maxRevealWait for an advance POST that
-	// never arrives in this unit test before the next push — give it
-	// generous margin beyond that (plus crossfadePadding) rather than the
-	// default 1s recvOrTimeout allows.
-	select {
-	case got := <-s.featureItemChan:
-		wantCandid :=filepath.Join("candid", "c1.jpg")
-		if got.Path != wantCandid {
-			t.Fatalf("expected the interleaved candid slide %q, got %q", wantCandid, got)
-		}
-	case <-time.After(maxRevealWait + crossfadePadding + 3*time.Second):
-		t.Fatal("timed out waiting for the interleaved candid push")
+	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: 10 * time.Millisecond, ControlPanelPort: 8080}, d)
+
+	s.Show(&config.Channel{Name: "ch1", Data: []string{"song-one", "stop_signal"}})
+
+	firstWant := filepath.Join("song-one", "a.png")
+	if got := recvItemOrTimeout(t, s.featureItemChan); got.Path != firstWant {
+		t.Fatalf("expected %q first, got %q", firstWant, got.Path)
 	}
-}
+	s.advanceChan <- struct{}{} // simulate the browser's POST /advance ack
 
-// logoEvery/commercialEvery/candidEvery of 0 means "disabled" (see
-// config.go's doc comments) — i % 0 panics, so cycle() must check this
-// before the modulo, not rely on len(...) > 0 alone to skip it.
-func TestShowDoesNotPanicWhenFrequenciesAreZero(t *testing.T) {
-	parentDir := t.TempDir()
-	writeSlideFile(t, parentDir, "/song-one", "a.png")
-
-	featureData := resolveFixtures(t, parentDir, data.Data{
-		Features: []data.Feature{
-			{ID: 1, Dir: "song-one"},
-			{ID: 100, Dir: "commercials-dir-never-created", Category: "commercials"},
-			{ID: 200, Dir: "logo-dir-never-created", Category: "logo"},
-			{ID: 300, Dir: "candid-dir-never-created", Category: "candid"},
-		},
-	}, time.Millisecond)
-	s := New(config.Config{MediaDir: parentDir, SlideIntervalSeconds: time.Millisecond, ControlPanelPort: 8080}, &featureData)
-
-	s.Show(1) // must not panic on the first (or any) iteration
-
-	want :=filepath.Join("song-one", "a.png")
-	if got := recvOrTimeout(t, s.featureItemChan); got != want {
-		t.Fatalf("expected the main deck's slide, got %q", got)
+	// The dwell between acking and the next push is featureItem.Length
+	// (10ms) plus crossfadePadding (1s) — give it generous margin beyond
+	// the default 1s recvItemOrTimeout allows.
+	secondWant := filepath.Join("stop_signal", "b.png")
+	if got := recvItemOrTimeoutAfter(t, s.featureItemChan, crossfadePadding+2*time.Second); got.Path != secondWant {
+		t.Fatalf("expected %q second, got %q", secondWant, got.Path)
 	}
+	s.advanceChan <- struct{}{}
+
+	// If NoAdvance were checked too late (or not at all), cycle() would wrap
+	// back around and push song-one's slide again.
+	expectNoItemPush(t, s.featureItemChan, 300*time.Millisecond)
 }
