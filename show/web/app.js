@@ -52,6 +52,12 @@
     } else {
       el = document.createElement("img");
       el.src = `/images/${featureItemData.path}`;
+      // make pngs fit (logos)
+      if (featureItemData.path.toLowerCase().endsWith(".png")) {
+        el.style.boxSizing = "border-box";
+        el.style.objectFit = "contain"; // don't crop logos or other transparent-background PNGs
+        el.style.padding = "4em"; // PNGs are often logos with transparent backgrounds; don't let them fill the whole screen
+      }
     }
     el.className = "slide";
 
