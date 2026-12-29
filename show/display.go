@@ -2,7 +2,6 @@ package show
 
 import (
 	"context"
-	"fmt"
 	"log"
 	"strings"
 	"time"
@@ -21,7 +20,7 @@ type Display interface {
 // out.
 const crossfadePadding = 1 * time.Second
 
-const videoFadePadding = 3 * time.Second
+const videoFadePadding = 2 * time.Second
 
 // maxRevealWait caps how long displayData waits for the browser's
 // POST /advance before giving up and moving on anyway.
@@ -87,12 +86,15 @@ func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) {
 		featureItem := features[featureIndex].FeatureItems[feature.FeatureItemIndex]
 
 		if !s.displayData(ctx, featureItem) {
-			fmt.Println("failed to display")
 			return // ctx was canceled (or the path was unjoinable) — stop the goroutine, same as the old inline return did
 		}
 		feature.AdvanceFeatureItemIndex()
 		features[featureIndex] = feature
 		advanceFeatureIndex()
+		if feature.Name == "stop" {
+			log.Println("display: stop feature reached, stopping channel cycle")
+			return
+		}
 	}
 }
 

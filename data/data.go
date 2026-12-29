@@ -20,7 +20,6 @@ type Feature struct {
 	Name             string        `json:"name"`
 	Dir              string        `json:"dir"`
 	Title            string        `json:"title"`
-	HoldDuration     time.Duration `json:"hold_duration"` // only used for live_video category
 	FeatureItems     []FeatureItem `json:"feature_data,omitempty"`
 	FeatureItemIndex int           `json:"-"`
 }
@@ -64,7 +63,6 @@ func LoadData(cfg config.Config) (*Data, error) {
 	liveVideoFeature := &Feature{
 		Name:         "live_video",
 		Dir:          "live_video",
-		HoldDuration: cfg.LiveVideoIntervalSeconds,
 		FeatureItems: []FeatureItem{},
 	}
 	for _, name := range cameraNames {
