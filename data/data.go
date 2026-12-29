@@ -31,7 +31,7 @@ type FeatureItem struct {
 }
 
 var supportedImageExts = map[string]string{
-	".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".mp4": "video",
+	".png": "image", ".jpg": "image", ".jpeg": "image", ".gif": "image", ".mp4": "video", ".mov": "video",
 }
 
 func NewData(cfg config.Config) *Data {

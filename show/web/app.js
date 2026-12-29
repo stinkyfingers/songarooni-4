@@ -3,7 +3,7 @@
 
   var layers = [document.getElementById("a"), document.getElementById("b")];
   var activeLayer = 0;
-  var videoSuffixes = [".mp4"];
+  var videoSuffixes = [".mp4", ".mov"];
   var overlay = document.getElementById("overlay");
   // One or more cameras round-robin through this sentinel path, as
   // "live_video:<camera-name>" (see data/data.go's GetFeatureItems and
@@ -171,7 +171,6 @@
   featureEventSource.addEventListener("data", function (event) {
     if (!event.data) return;
     const featureData = JSON.parse(event.data);
-    console.log(featureData)
     const text = featureData.title ? `Now playing: ${featureData.title}` : '';
     overlay.innerHTML = text
     overlay.style.opacity = "1";
