@@ -43,6 +43,13 @@ func (s *Slideshow) Show(channel *config.Channel) {
 		log.Printf("display: error resolving channel %s: %v", channel.Name, err)
 		return
 	}
+	// set channel fields on feature items
+	for i := range features {
+		for j := range features[i].FeatureItems {
+			features[i].FeatureItems[j].Unmuted = channel.Unmuted
+			features[i].FeatureItems[j].Overlay = channel.Overlay
+		}
+	}
 
 	s.showMu.Lock()
 	if s.cancelShow != nil {

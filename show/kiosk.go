@@ -192,6 +192,7 @@ func browserArgs(url string, noKiosk bool) []string {
 		"--noerrdialogs",
 		"--disable-infobars",
 		"--password-store=basic",
+		"--autoplay-policy=no-user-gesture-required",
 		"--user-data-dir=" + kioskProfileDir(),
 	}
 	if !noKiosk {

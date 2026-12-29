@@ -4,7 +4,8 @@
   var layers = [document.getElementById("a"), document.getElementById("b")];
   var activeLayer = 0;
   var videoSuffixes = [".mp4", ".mov"];
-  var overlay = document.getElementById("overlay");
+  var info = document.getElementById("info");
+  var infoImg = document.getElementById("info_img");
   // One or more cameras round-robin through this sentinel path, as
   // "live_video:<camera-name>" (see data/data.go's GetFeatureItems and
   // show/display.go's liveVideoPathPrefix, which both parse the same
@@ -44,7 +45,7 @@
       // a second or more before our "loadeddata" handler even runs — the
       // video is then revealed mid-playback. Starting playback ourselves in
       // reveal() below, at the exact moment it's actually shown, fixes that.
-      el.muted = true;
+      el.muted = featureItemData.unmuted ? false : true;
       el.playsInline = true; // avoid iOS/Safari forcing fullscreen takeover on autoplay
       el.preload = "auto"; // buffer eagerly rather than conservatively — reduces jerky playback on the Pi
       el.src = `/images/${featureItemData.path}`;
@@ -53,6 +54,22 @@
       el.src = `/images/${featureItemData.path}`;
     }
     el.className = "slide";
+
+    if (featureItemData.overlay) {
+      if (featureItemData.overlay.toLowerCase().startsWith("image ")) {
+        const path = featureItemData.overlay.replace(/^image /i, "");
+        infoImg.src = `/images/${path}`;
+        infoImg.style.opacity = "1";
+        info.style.opacity = "0";
+      } else {
+        info.style.opacity = "1";
+        infoImg.style.opacity = "0";
+        info.innerText = featureItemData.overlay || "";
+      }
+    } else {
+      infoImg.style.opacity = "0";
+      info.style.opacity = "0";
+    }
     return el;
   }
 
@@ -90,7 +107,8 @@
         // it's actually revealed, regardless of how long decoding took to
         // get here.
         newEl.currentTime = 0;
-        newEl.play();
+        newEl.play()
+          .catch((err) => console.error("Failed to start video playback:", err));
       }
     };
     // A missing file (404, bad codec, etc.) fires "error" instead of
@@ -123,7 +141,7 @@
           innerVideo = null;
         }
         if (innerVideo) {
-          innerVideo.style.background = "url('/bkgd.jpg')";
+          innerVideo.style.background = "url('/images/misc/bkgd.jpg')";
           innerVideo.style.objectFit = "cover";
           innerVideo.addEventListener("playing", reveal, { once: true });
           innerVideo.addEventListener("error", onLoadError, { once: true });
@@ -154,32 +172,27 @@
   featureItemEventSource.addEventListener("data", function (event) {
     const featureItemData = JSON.parse(event.data);
     showSlide(featureItemData);
-    if (overlay.style.opacity === "1") {
-      overlay.style.opacity = "0";
-    }
   });
 
   featureItemEventSource.onerror = function () {
     document.getElementById("error").textContent = "Failed to connect to server";
   };
 
-  var featureEventSource = new EventSource("/feature");
-  featureEventSource.onopen = function () {
-    document.getElementById("error").textContent = "";
-  };
+  // var featureEventSource = new EventSource("/feature");
+  // featureEventSource.onopen = function () {
+  //   document.getElementById("error").textContent = "";
+  // };
 
-  featureEventSource.addEventListener("data", function (event) {
-    if (!event.data) return;
-    const featureData = JSON.parse(event.data);
-    const text = featureData.title ? `Now playing: ${featureData.title}` : '';
-    overlay.innerHTML = text
-    overlay.style.opacity = "1";
-  });
+  // featureEventSource.addEventListener("data", function (event) {
+  //   if (!event.data) return;
+  //   const featureData = JSON.parse(event.data);
+  //   // TODO
+  // });
 
-  featureEventSource.onerror = function () {
-    console.log("Feature SSE connection error; the browser will retry automatically");
-    document.getElementById("error").textContent = "Failed to connect to server";
-  };
+  // featureEventSource.onerror = function () {
+  //   console.log("Feature SSE connection error; the browser will retry automatically");
+  //   document.getElementById("error").textContent = "Failed to connect to server";
+  // };
 
   // Tells the server this slide is actually showing (or has definitively
   // failed to), so its dwell timer can start from real reveal time rather

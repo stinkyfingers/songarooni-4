@@ -18,9 +18,10 @@ type Data struct {
 }
 
 type Feature struct {
-	Name             string        `json:"name"`
-	Dir              string        `json:"dir"`
-	Title            string        `json:"title"`
+	Name  string `json:"name"`
+	Dir   string `json:"dir"`
+	Title string `json:"title"`
+
 	FeatureItems     []FeatureItem `json:"feature_data,omitempty"`
 	FeatureItemIndex int           `json:"-"`
 }
@@ -28,6 +29,10 @@ type Feature struct {
 type FeatureItem struct {
 	Path   string        `json:"path"`
 	Length time.Duration `json:"length"`
+
+	// set by channel config
+	Unmuted bool   `json:"unmuted"`
+	Overlay string `json:"overlay"`
 }
 
 var supportedImageExts = map[string]string{
@@ -42,7 +47,6 @@ func NewData(cfg config.Config) *Data {
 	}
 }
 
-// func LoadJSON(filename, dataDir string, defaultLength time.Duration, cameraNames []string) (*Data, error) {
 func LoadData(cfg config.Config) (*Data, error) {
 	data := NewData(cfg)
 	entries, err := os.ReadDir(cfg.MediaDir)

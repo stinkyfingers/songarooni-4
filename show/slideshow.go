@@ -17,11 +17,6 @@ import (
 	"songarooni/data"
 )
 
-//go:embed web/bkgd.jpg
-var embeddedBkgd []byte
-
-//go:embed web/ChadTV.png
-var embeddedChadTV []byte
 
 // cameraProxyTarget is mediamtx's own default WebRTC port. Proxying each
 // camera's own path through the show server (rather than having the
