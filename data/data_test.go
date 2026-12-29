@@ -254,6 +254,46 @@ func TestFeatureGetFeatureItemsBuildsRelativePathsWithDefaultLength(t *testing.T
 	}
 }
 
+// Reproduces the macOS AppleDouble sidecar files Finder writes alongside
+// every real file (and folder) when copying to a non-HFS+/APFS filesystem
+// (a FAT32/exFAT USB drive, which is how media actually gets onto the Pi)
+// — "._1.jpg" alongside "1.jpg", plus the ever-present ".DS_Store". They
+// keep a plausible-looking name but aren't real slides, so they must never
+// be treated as one.
+func TestFeatureGetFeatureItemsSkipsHiddenFiles(t *testing.T) {
+	mediaDir := t.TempDir()
+	writeFile(t, filepath.Join(mediaDir, "song-one", "a.png"), "real image bytes")
+	writeFile(t, filepath.Join(mediaDir, "song-one", "._a.png"), "AppleDouble metadata, not an image")
+	writeFile(t, filepath.Join(mediaDir, "song-one", ".DS_Store"), "")
+
+	f := &Feature{Name: "song-one", Dir: "song-one"}
+	if err := f.GetFeatureItems(mediaDir, time.Second); err != nil {
+		t.Fatalf("GetFeatureItems: %v", err)
+	}
+	if len(f.FeatureItems) != 1 || f.FeatureItems[0].Path != filepath.Join("song-one", "a.png") {
+		t.Fatalf("expected only the real image, got %+v", f.FeatureItems)
+	}
+}
+
+// A directory nested inside a feature's own dir (e.g. a leftover empty
+// folder, or an editor's own metadata dir) must never be treated as a
+// slide — only files are valid FeatureItems.
+func TestFeatureGetFeatureItemsSkipsSubdirectories(t *testing.T) {
+	mediaDir := t.TempDir()
+	writeFile(t, filepath.Join(mediaDir, "song-one", "a.png"), "real image bytes")
+	if err := os.MkdirAll(filepath.Join(mediaDir, "song-one", "leftover-subdir"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	f := &Feature{Name: "song-one", Dir: "song-one"}
+	if err := f.GetFeatureItems(mediaDir, time.Second); err != nil {
+		t.Fatalf("GetFeatureItems: %v", err)
+	}
+	if len(f.FeatureItems) != 1 || f.FeatureItems[0].Path != filepath.Join("song-one", "a.png") {
+		t.Fatalf("expected the subdirectory skipped, got %+v", f.FeatureItems)
+	}
+}
+
 func TestFeatureGetFeatureItemsErrorsWhenDirMissing(t *testing.T) {
 	f := &Feature{Name: "song-one", Dir: "does-not-exist"}
 	if err := f.GetFeatureItems(t.TempDir(), time.Second); err == nil {

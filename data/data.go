@@ -131,7 +131,14 @@ func (f *Feature) GetFeatureItems(mediaDir string, defaultLength time.Duration) 
 		return err
 	}
 	for _, entry := range entries {
-		path := filepath.Join(mediaDir, f.Dir, entry.Name())
+		filename := entry.Name()
+		if strings.HasPrefix(filename, ".") {
+			continue // skip hidden files
+		}
+		if entry.IsDir() {
+			continue // skip subdirectories
+		}
+		path := filepath.Join(mediaDir, f.Dir, filename)
 		length := defaultLength
 		if ext, ok := supportedImageExts[filepath.Ext(path)]; ok && ext == "video" {
 			length, err = MP4Duration(path)

@@ -79,8 +79,12 @@ func mediamtxPathReady(ctx context.Context, pathName string) (ready bool, ok boo
 // negotiation time seen when a camera does work, and well under
 // maxRevealWait (10s), the existing backstop this supplements rather than
 // replaces.
-const cameraNeverReadyGrace = 3 * time.Second
-const cameraReadyPollInterval = 500 * time.Millisecond
+// These are vars, not consts, so a test can override them instead of
+// needing the real multi-second grace window to exercise this path.
+var (
+	cameraNeverReadyGrace   = 3 * time.Second
+	cameraReadyPollInterval = 500 * time.Millisecond
+)
 
 // cameraNeverReady polls mediamtx's readiness (for the pathName camera)
 // every cameraReadyPollInterval and sends once on the returned channel
