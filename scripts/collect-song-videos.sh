@@ -6,9 +6,12 @@
 
 set -euo pipefail
 
+: "${IMAGE_DIR:=data_directory}"
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-DATA_DIR="$SCRIPT_DIR/../data_directory"
+DATA_DIR="$SCRIPT_DIR/../$IMAGE_DIR"
 DEST_DIR="$DATA_DIR/song_videos"
+
+echo "Collecting song videos from $DATA_DIR into $DEST_DIR"
 
 EXCLUDE=(candid commercials default intro_band_videos logos no_signal song_videos)
 
@@ -42,10 +45,6 @@ for dir in "$DATA_DIR"/*/; do
     if [[ "$DRY_RUN" -eq 1 ]]; then
       echo "mv \"$file\" \"$dest\""
     else
-      if [[ -e "$dest" ]]; then
-        echo "skip (already exists): $dest" >&2
-        continue
-      fi
       mv "$file" "$dest"
       echo "moved: $file -> $dest"
     fi
