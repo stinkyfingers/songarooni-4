@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"songarooni/config"
+	"strings"
 	"time"
 )
 
@@ -159,4 +160,8 @@ func (f *FeatureItem) IsVideo() bool {
 
 func (f *Feature) AdvanceFeatureItemIndex() {
 	f.FeatureItemIndex = (f.FeatureItemIndex + 1) % len(f.FeatureItems)
+}
+
+func (f *Feature) NoAdvance() bool {
+	return strings.HasPrefix(f.Name, "stop")
 }

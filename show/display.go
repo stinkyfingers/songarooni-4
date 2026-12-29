@@ -73,13 +73,24 @@ func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) {
 			featureIndex = 0
 		}
 		feature := features[featureIndex]
-		go func() {
+		select {
+		case s.featureChan <- feature:
+		default:
+			// Drop the stale value so the channel always holds the latest
+			// feature rather than piling up blocked senders if no SSE
+			// client is currently reading it.
 			select {
-			case s.featureChan <- feature:
-			case <-ctx.Done():
-				return
+			case <-s.featureChan:
+			default:
 			}
-		}()
+			s.featureChan <- feature
+		}
+		if len(feature.FeatureItems) == 0 {
+			log.Printf("display: feature %s has no slides, skipping", feature.Name)
+			advanceFeatureIndex()
+			time.Sleep(time.Millisecond * 500) // a slight breather for the case of a runaway loop
+			continue
+		}
 		if len(feature.FeatureItems) <= feature.FeatureItemIndex {
 			feature.FeatureItemIndex = 0
 		}
@@ -88,13 +99,15 @@ func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) {
 		if !s.displayData(ctx, featureItem) {
 			return // ctx was canceled (or the path was unjoinable) — stop the goroutine, same as the old inline return did
 		}
-		feature.AdvanceFeatureItemIndex()
-		features[featureIndex] = feature
-		advanceFeatureIndex()
-		if feature.Name == "stop" {
+		// Pause on featureItem
+		if feature.NoAdvance() {
 			log.Println("display: stop feature reached, stopping channel cycle")
 			return
 		}
+
+		feature.AdvanceFeatureItemIndex()
+		features[featureIndex] = feature
+		advanceFeatureIndex()
 	}
 }
 

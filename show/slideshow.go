@@ -154,7 +154,7 @@ func New(cfg config.Config, featureData *data.Data) *Slideshow {
 		controlPanelPort: cfg.ControlPanelPort,
 		cameraNames:      cfg.CameraNames(),
 		featureItemChan:  make(chan data.FeatureItem),
-		featureChan:      make(chan data.Feature),
+		featureChan:      make(chan data.Feature, 1),
 		advanceChan:      make(chan struct{}, 1),
 		ctx:              context.Background(), // overwritten by Run; keeps Show safe to call even earlier
 	}
