@@ -12,6 +12,7 @@ type Controller struct {
 	mu sync.Mutex
 
 	selected *config.Channel
+	queued   *config.Channel
 	lastErr  string
 
 	display  show.Display
@@ -49,11 +50,39 @@ func (c *Controller) Select(name string) error {
 		return fmt.Errorf("no channel with name %s", name)
 	}
 	c.selected = channel
+	c.queued = nil
 	c.lastErr = ""
+	c.display.Dequeue() // clear any queued channel when a new selection is made
 	c.display.Show(channel)
 	return nil
 }
 
+func (c *Controller) Queue(name string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.Config.Channels == nil {
+		return fmt.Errorf("channels is nil")
+	}
+	channel, err := c.Config.GetChannel(name)
+	if err != nil || channel == nil {
+		return fmt.Errorf("no channel with name %s", name)
+	}
+	c.queued = channel
+	c.lastErr = ""
+	updateChan := make(chan *config.Channel, 1)
+	go func() {
+		for ch := range updateChan {
+			c.mu.Lock()
+			c.selected = ch
+			c.queued = nil
+			c.lastErr = ""
+			c.mu.Unlock()
+		}
+	}()
+	c.display.Queue(channel, updateChan)
+	return nil
+}
 
 // GetState returns a snapshot of the current state.
 func (c *Controller) GetState() State {
@@ -65,7 +94,9 @@ func (c *Controller) GetState() State {
 	}
 	if c.selected != nil {
 		s.Channel = *c.selected
-		s.HasSelection = true
+	}
+	if c.queued != nil {
+		s.Queued = *c.queued
 	}
 	return s
 }

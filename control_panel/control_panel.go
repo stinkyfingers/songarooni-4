@@ -100,6 +100,24 @@ func (s *ControlPanelServer) apiHandler(controller *state.Controller) http.Handl
 		writeJSON(w, http.StatusOK, controller.GetState())
 	})
 
+	mux.HandleFunc("POST /api/queue", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Name *string `json:"name"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		if body.Name == nil {
+			writeError(w, http.StatusInternalServerError, fmt.Errorf("no channel name in API request"))
+			return
+		}
+		if err := controller.Queue(*body.Name); err != nil {
+			writeError(w, statusFor(err), err)
+			return
+		}
+		writeJSON(w, http.StatusOK, controller.GetState())
+	})
+
 	mux.HandleFunc("POST /api/candid/upload", func(w http.ResponseWriter, r *http.Request) {
 		handleCandidUpload(w, r, s.mediaDir, controller)
 	})

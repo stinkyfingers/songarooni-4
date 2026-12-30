@@ -12,6 +12,8 @@ import (
 
 type Display interface {
 	Show(channel *config.Channel)
+	Queue(channel *config.Channel, updateChan chan *config.Channel)
+	Dequeue() *config.Channel
 }
 
 // crossfadePadding is added to every slide's dwell time, matching the
@@ -59,7 +61,14 @@ func (s *Slideshow) Show(channel *config.Channel) {
 	s.cancelShow = cancel
 	s.showMu.Unlock()
 
-	go s.cycle(ctx, features)
+	go func() {
+		s.cycle(ctx, features)
+		if queue := s.Dequeue(); queue != nil {
+			log.Printf("display: dequeued channel %s, starting its show", queue.Name)
+			s.Show(queue)
+			s.channelChan <- queue
+		}
+	}()
 
 }
 
@@ -171,4 +180,15 @@ func (s *Slideshow) displayData(ctx context.Context, featureItem data.FeatureIte
 	}
 
 	return true
+}
+
+func (s *Slideshow) Queue(channel *config.Channel, updateChan chan *config.Channel) {
+	s.queue = channel
+	s.channelChan = updateChan
+}
+
+func (s *Slideshow) Dequeue() *config.Channel {
+	channel := s.queue
+	s.queue = nil
+	return channel
 }

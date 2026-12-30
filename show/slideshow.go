@@ -17,7 +17,6 @@ import (
 	"songarooni/data"
 )
 
-
 // cameraProxyTarget is mediamtx's own default WebRTC port. Proxying each
 // camera's own path through the show server (rather than having the
 // page's iframe hit this port directly) keeps every URL on the slideshow
@@ -126,6 +125,8 @@ type Slideshow struct {
 	cameraNames      []string // see Run's extra per-camera route registration
 	featureItemChan  chan data.FeatureItem
 	featureChan      chan data.Feature
+	channelChan      chan *config.Channel
+	queue            *config.Channel
 
 	// advanceChan carries one signal per POST /advance — the browser's way
 	// of telling displayData it actually revealed the current slide, so
@@ -154,6 +155,7 @@ func New(cfg config.Config, featureData *data.Data) *Slideshow {
 		cameraNames:      cfg.CameraNames(),
 		featureItemChan:  make(chan data.FeatureItem),
 		featureChan:      make(chan data.Feature, 1),
+		channelChan:      make(chan *config.Channel, 1),
 		advanceChan:      make(chan struct{}, 1),
 		ctx:              context.Background(), // overwritten by Run; keeps Show safe to call even earlier
 	}

@@ -54,8 +54,28 @@ function renderList() {
     li.appendChild(title);
 
     li.dataset.id = song.name;
-    li.classList.toggle('selected', song.name === state?.channel?.name);
-    li.addEventListener('click', () => selectSong(song.name));
+
+    const controls = document.createElement('div');
+    controls.className = 'controls';
+
+    const selButton = document.createElement('button');
+    const queueButton = document.createElement('button');
+    selButton.className = 'select-btn';
+    queueButton.className = 'queue-btn';
+    selButton.textContent = 'Select';
+    queueButton.textContent = 'Queue';
+
+    selButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      selectSong(song.name);
+    });
+    queueButton.addEventListener('click', (e) => {
+      e.stopPropagation();
+      queueSong(song.name);
+    });
+    controls.appendChild(selButton);
+    controls.appendChild(queueButton);
+    li.appendChild(controls);
     el.list.appendChild(li);
   }
 }
@@ -65,13 +85,33 @@ function renderState() {
   for (const li of el.list.children) {
     const name = li.dataset.id;
     li.classList.toggle('selected', name === state?.channel?.name);
-    li.classList.toggle('playing', name === state?.channel?.name);
+    li.classList.toggle('queued', name === state?.queued?.name);
+    if (li.dataset.id === state?.channel?.name) {
+      li.getElementsByClassName('select-btn')[0].className = 'select-btn selected-btn';
+
+    } else {
+      li.getElementsByClassName('select-btn')[0].className = 'select-btn';
+    }
+    if (li.dataset.id === state?.queued?.name) {
+      li.getElementsByClassName('queue-btn')[0].className = 'queue-btn queued-btn';
+    } else {
+      li.getElementsByClassName('queue-btn')[0].className = 'queue-btn';
+    }
   }
 }
 
 async function selectSong(name) {
   try {
     state = await api('POST', '/api/select', { name });
+    renderState();
+  } catch (err) {
+    showError(err.message);
+  }
+}
+
+async function queueSong(name) {
+  try {
+    state = await api('POST', '/api/queue', { name });
     renderState();
   } catch (err) {
     showError(err.message);
