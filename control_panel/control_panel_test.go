@@ -16,11 +16,13 @@ import (
 )
 
 // fakeDisplay satisfies show.Display structurally (Controller takes it as
-// show.Display) and records the last channel it was asked to show, so tests
-// can assert Select actually drove the display.
+// show.Display) and records the last channel it was asked to show or queue,
+// so tests can assert Select/Queue actually drove the display.
 type fakeDisplay struct {
-	mu    sync.Mutex
-	shown *config.Channel
+	mu          sync.Mutex
+	shown       *config.Channel
+	queued      *config.Channel
+	dequeueFunc func(channel *config.Channel)
 }
 
 func (f *fakeDisplay) Show(channel *config.Channel) {
@@ -29,10 +31,34 @@ func (f *fakeDisplay) Show(channel *config.Channel) {
 	f.shown = channel
 }
 
+func (f *fakeDisplay) Queue(channel *config.Channel, dequeueFunc func(channel *config.Channel)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.queued = channel
+	f.dequeueFunc = dequeueFunc
+}
+
+// Dequeue mirrors Slideshow.Dequeue's atomic take-and-clear behavior, so
+// tests exercising Controller.Select's "clear any pending queue" side
+// effect see the same before/after state a real Slideshow would produce.
+func (f *fakeDisplay) Dequeue() (*config.Channel, func(channel *config.Channel)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	channel, fn := f.queued, f.dequeueFunc
+	f.queued, f.dequeueFunc = nil, nil
+	return channel, fn
+}
+
 func (f *fakeDisplay) lastShown() *config.Channel {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	return f.shown
+}
+
+func (f *fakeDisplay) lastQueued() *config.Channel {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.queued
 }
 
 func testHandler() http.Handler {
@@ -151,6 +177,100 @@ func TestSelectRequiresNameInBody(t *testing.T) {
 
 	if w.Code != http.StatusInternalServerError {
 		t.Fatalf("expected 500 when name is missing, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestQueueInvokesDisplayQueueWithResolvedChannel(t *testing.T) {
+	cfg := config.Config{Channels: []config.Channel{
+		{Name: "song-one", Title: "Song One", Data: []string{"song-one"}},
+	}}
+	display := &fakeDisplay{}
+	controller := state.NewController(display, cfg, func() {})
+	s := NewControlPanelServer(0, cfg.MediaDir)
+	h := s.apiHandler(controller)
+
+	body, _ := json.Marshal(map[string]string{"name": "song-one"})
+	req := httptest.NewRequest("POST", "/api/queue", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", w.Code, w.Body.String())
+	}
+	if got := display.lastQueued(); got == nil || got.Name != "song-one" {
+		t.Fatalf("expected display.Queue called with channel %q, got %+v", "song-one", got)
+	}
+
+	var got struct {
+		Queued config.Channel `json:"queued"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if got.Queued.Name != "song-one" {
+		t.Fatalf("expected the response state to reflect the queued channel, got %+v", got)
+	}
+}
+
+func TestQueueUnknownChannelReturnsBadRequest(t *testing.T) {
+	h := testHandlerWithConfig(config.Config{})
+
+	body, _ := json.Marshal(map[string]string{"name": "no-such-channel"})
+	req := httptest.NewRequest("POST", "/api/queue", bytes.NewReader(body))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for an unknown channel name, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+func TestQueueRequiresNameInBody(t *testing.T) {
+	h := testHandlerWithConfig(config.Config{})
+
+	req := httptest.NewRequest("POST", "/api/queue", bytes.NewReader([]byte(`{}`)))
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, req)
+
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("expected 500 when name is missing, got %d: %s", w.Code, w.Body.String())
+	}
+}
+
+// Select's own doc comment says it clears any queued channel when a new
+// selection is made — confirm that actually reaches the display (not just
+// the controller's own state), matching Slideshow.Dequeue being invoked.
+func TestSelectDequeuesPendingQueue(t *testing.T) {
+	cfg := config.Config{Channels: []config.Channel{
+		{Name: "song-one", Data: []string{"song-one"}},
+		{Name: "song-two", Data: []string{"song-two"}},
+	}}
+	display := &fakeDisplay{}
+	controller := state.NewController(display, cfg, func() {})
+	s := NewControlPanelServer(0, cfg.MediaDir)
+	h := s.apiHandler(controller)
+
+	queueBody, _ := json.Marshal(map[string]string{"name": "song-two"})
+	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest("POST", "/api/queue", bytes.NewReader(queueBody)))
+	if display.lastQueued() == nil {
+		t.Fatal("setup: expected song-two queued before selecting")
+	}
+
+	selectBody, _ := json.Marshal(map[string]string{"name": "song-one"})
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest("POST", "/api/select", bytes.NewReader(selectBody)))
+
+	if got := display.lastQueued(); got != nil {
+		t.Fatalf("expected Select to have dequeued the pending channel from the display, got %+v", got)
+	}
+	var got struct {
+		Queued config.Channel `json:"queued"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+		t.Fatalf("decoding response: %v", err)
+	}
+	if got.Queued.Name != "" {
+		t.Fatalf("expected the response state to show nothing queued, got %+v", got)
 	}
 }
 

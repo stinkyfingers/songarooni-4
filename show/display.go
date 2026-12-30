@@ -12,9 +12,14 @@ import (
 
 type Display interface {
 	Show(channel *config.Channel)
-	Queue(channel *config.Channel, updateChan chan *config.Channel)
-	Dequeue() *config.Channel
+	Queue(channel *config.Channel, dequeueFunc func(channel *config.Channel))
+	Dequeue() (*config.Channel, func(channel *config.Channel))
 }
+
+// noopDequeue is Dequeue's zero-value callback — it lets Show's wrapper
+// goroutine call whatever Dequeue returns unconditionally, without a nil
+// check, when nothing was ever queued.
+var noopDequeue = func(*config.Channel) {}
 
 // crossfadePadding is added to every slide's dwell time, matching the
 // client's own crossfade transition length — without it the next slide
@@ -62,11 +67,14 @@ func (s *Slideshow) Show(channel *config.Channel) {
 	s.showMu.Unlock()
 
 	go func() {
-		s.cycle(ctx, features)
-		if queue := s.Dequeue(); queue != nil {
+		stoppedAtEnd := s.cycle(ctx, features)
+		if !stoppedAtEnd {
+			return // superseded by a newer Show() call — nothing to resume
+		}
+		if queue, onDequeue := s.Dequeue(); queue != nil {
 			log.Printf("display: dequeued channel %s, starting its show", queue.Name)
 			s.Show(queue)
-			s.channelChan <- queue
+			onDequeue(queue) // the exact callback captured alongside this exact channel
 		}
 	}()
 
@@ -74,10 +82,13 @@ func (s *Slideshow) Show(channel *config.Channel) {
 
 // cycle pushes deck's slides to featureItemChan one at a time, holding each on
 // screen for its own dwell duration (see dwell) before moving to the next,
-// until ctx is done.
-func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) {
+// until ctx is done. It reports whether it stopped because a NoAdvance
+// ("stop") feature was reached — the only case that should resume a queued
+// channel — as opposed to ctx being canceled by a newer Show() call
+// superseding it, in which case there's nothing to resume.
+func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) bool {
 	if len(features) == 0 {
-		return
+		return false
 	}
 	featureIndex := 0
 	advanceFeatureIndex := func() {
@@ -113,12 +124,12 @@ func (s *Slideshow) cycle(ctx context.Context, features []data.Feature) {
 		featureItem := features[featureIndex].FeatureItems[feature.FeatureItemIndex]
 
 		if !s.displayData(ctx, featureItem) {
-			return // ctx was canceled (or the path was unjoinable) — stop the goroutine, same as the old inline return did
+			return false // ctx was canceled (or the path was unjoinable) — stop the goroutine, same as the old inline return did
 		}
 		// Pause on featureItem
 		if feature.NoAdvance() {
 			log.Println("display: stop feature reached, stopping channel cycle")
-			return
+			return true
 		}
 
 		feature.AdvanceFeatureItemIndex()
@@ -182,13 +193,21 @@ func (s *Slideshow) displayData(ctx context.Context, featureItem data.FeatureIte
 	return true
 }
 
-func (s *Slideshow) Queue(channel *config.Channel, updateChan chan *config.Channel) {
+func (s *Slideshow) Queue(channel *config.Channel, dequeueFunc func(channel *config.Channel)) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
 	s.queue = channel
-	s.channelChan = updateChan
+	s.dequeueFunc = dequeueFunc
 }
 
-func (s *Slideshow) Dequeue() *config.Channel {
-	channel := s.queue
-	s.queue = nil
-	return channel
+// Dequeue atomically takes whatever is queued (if anything) together with
+// its paired callback, clearing both under the same lock — a Queue() call
+// racing with this can never split a channel from the callback it was
+// queued with.
+func (s *Slideshow) Dequeue() (*config.Channel, func(channel *config.Channel)) {
+	s.showMu.Lock()
+	defer s.showMu.Unlock()
+	channel, dequeueFunc := s.queue, s.dequeueFunc
+	s.queue, s.dequeueFunc = nil, noopDequeue
+	return channel, dequeueFunc
 }

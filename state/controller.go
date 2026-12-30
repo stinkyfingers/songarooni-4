@@ -70,17 +70,14 @@ func (c *Controller) Queue(name string) error {
 	}
 	c.queued = channel
 	c.lastErr = ""
-	updateChan := make(chan *config.Channel, 1)
-	go func() {
-		for ch := range updateChan {
-			c.mu.Lock()
-			c.selected = ch
-			c.queued = nil
-			c.lastErr = ""
-			c.mu.Unlock()
-		}
-	}()
-	c.display.Queue(channel, updateChan)
+	dequeueFunc := func(channel *config.Channel) {
+		c.mu.Lock()
+		c.selected = channel
+		c.queued = nil
+		c.lastErr = ""
+		c.mu.Unlock()
+	}
+	c.display.Queue(channel, dequeueFunc)
 	return nil
 }
 
