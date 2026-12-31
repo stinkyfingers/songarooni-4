@@ -27,7 +27,7 @@ var noopDequeue = func(*config.Channel) {}
 // out.
 const crossfadePadding = 1 * time.Second
 
-const videoFadePadding = 2 * time.Second
+const videoFadePadding = 1 * time.Second
 
 // maxRevealWait caps how long displayData waits for the browser's
 // POST /advance before giving up and moving on anyway.
