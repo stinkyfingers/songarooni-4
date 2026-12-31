@@ -61,6 +61,14 @@ func (c *Controller) Queue(name string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
+	if !c.selected.HasStop() {
+		return fmt.Errorf("cannot queue a channel if the selected channel does not have a stop item")
+	}
+
+	if c.selected != nil && c.selected.Name == name {
+		return fmt.Errorf("cannot queue the currently selected channel")
+	}
+
 	if c.Config.Channels == nil {
 		return fmt.Errorf("channels is nil")
 	}

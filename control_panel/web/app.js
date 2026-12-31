@@ -86,18 +86,22 @@ function renderState() {
     const name = li.dataset.id;
     li.classList.toggle('selected', name === state?.channel?.name);
     li.classList.toggle('queued', name === state?.queued?.name);
-    if (li.dataset.id === state?.channel?.name) {
-      li.getElementsByClassName('select-btn')[0].className = 'select-btn selected-btn';
 
-    } else {
-      li.getElementsByClassName('select-btn')[0].className = 'select-btn';
-    }
-    if (li.dataset.id === state?.queued?.name) {
-      li.getElementsByClassName('queue-btn')[0].className = 'queue-btn queued-btn';
-    } else {
-      li.getElementsByClassName('queue-btn')[0].className = 'queue-btn';
-    }
+    const selectBtn = li.getElementsByClassName('select-btn')[0];
+    selectBtn.className = (li.dataset.id === state?.channel?.name) ? 'select-btn selected-btn' : 'select-btn';
+
+    // disable if self or no stop in current selection
+    const canQueue = state?.channel?.name && hasStop(state?.channel?.name) && li.dataset.id !== state?.channel?.name;
+    const queueBtn = li.getElementsByClassName('queue-btn')[0];
+    queueBtn.disabled = !canQueue;
+    queueBtn.className = (li.dataset.id === state?.queued?.name) ? 'queue-btn queued-btn' : 'queue-btn';
+    queueBtn.classList.toggle('disabled', !canQueue);
   }
+}
+
+function hasStop(songName) {
+  const song = songs.find(s => s.name === songName);
+  return song?.data?.includes('stop') || false;
 }
 
 async function selectSong(name) {

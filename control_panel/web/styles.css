@@ -153,3 +153,8 @@ dialog#menu-modal button {
   padding: 0.5rem 2rem;
   cursor: pointer;
 }
+
+.disabled {
+  color: #e4e;
+  display: none;
+}
